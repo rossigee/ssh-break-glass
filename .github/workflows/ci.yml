@@ -1,0 +1,82 @@
+name: ci
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  hygiene:
+    name: whitespace and manifest checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: No trailing whitespace in project-owned files
+        run: |
+          # Vendored upstream code (lib/openssh, lib/ed25519-donna) is excluded: it is kept as upstream.
+          files=$(git ls-files -- '*.c' '*.h' '*.py' '*.sh' '*.md' '*.fam' '*.yml' '.gitignore' \
+            ':!:lib/openssh/*' ':!:lib/ed25519-donna/*')
+          if grep -nE '[[:space:]]+$' $files; then
+            echo "trailing whitespace found (see lines above)" >&2
+            exit 1
+          fi
+
+  host:
+    name: host core and OpenSSH interop (${{ matrix.build }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        build: [strict, sanitize]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install OpenSSL headers and OpenSSH client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libssl-dev openssh-client gcc
+      - name: Run host tests
+        run: |
+          if [ "${{ matrix.build }}" = "sanitize" ]; then
+            sh tests/host/run.sh --sanitize
+          else
+            sh tests/host/run.sh
+          fi
+
+  probe:
+    name: signing probe unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install probe dependencies
+        run: python -m pip install -r tests/hw/requirements.txt
+      - name: Run probe tests
+        working-directory: tests/hw
+        run: python -m unittest -v test_sign_probe
+      - name: Compile probe
+        run: python -m py_compile tests/hw/sign_probe.py
+
+  device:
+    name: Flipper FAP build (ufbt)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install ufbt
+        run: python -m pip install ufbt
+      - name: Build the FAP against the current Flipper SDK
+        run: ufbt build
+      - name: Upload the FAP
+        uses: actions/upload-artifact@v4
+        with:
+          name: ssh_break_glass.fap
+          path: ~/.ufbt/build/ssh_break_glass.fap
+          if-no-files-found: error

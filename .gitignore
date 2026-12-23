@@ -1,0 +1,34 @@
+# Build output (ufbt writes to ~/.ufbt/build; these cover local copies and tools)
+*.fap
+*.elf
+*.o
+*.a
+*.d
+.ufbt/
+dist/
+build/
+
+# Key material and card files. Never commit these, even as test fixtures.
+# The host tests write them to a temporary directory; this is a backstop.
+seed.bin
+export.key
+export.record
+export.key.pub
+*.sig
+*.priv
+*.pem
+*.key
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Editors and OS
+.DS_Store
+Thumbs.db
+*.swp
+*~
+.vscode/
+.idea/

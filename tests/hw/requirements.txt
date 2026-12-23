@@ -1,0 +1,3 @@
+# Dependencies for tests/hw/sign_probe.py and its unit tests.
+pyserial==3.5
+cryptography==51.0.1
