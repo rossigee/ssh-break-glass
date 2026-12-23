@@ -4,7 +4,6 @@ description: "Specification for an offline hardware device that generates and ho
 doc_type: "guide"
 domains: ["information"]
 status: "draft"
-owner: "Ross Golder"
 tags: ["ssh", "hardware", "flipper-zero", "emergency-key"]
 ---
 
