@@ -1,6 +1,6 @@
 /*
  * SSH break-glass app: menu, confirm flows, export, and the screen input map.
- * See spec.md (version 1) for the behaviour this implements.
+ * See README.md (Version 1 requirements) for the behaviour this implements.
  */
 #include <furi.h>
 #include <furi_hal.h>
@@ -168,7 +168,7 @@ static void action_export(SshBgApp* app) {
         show_info(app, "Export", "Insert the SD card, then try again.");
         return;
     }
-    /* The confirm screen shows the fingerprint the export will carry (spec.md, line 66). */
+    /* The confirm screen shows the fingerprint the export will carry (README.md, Break-glass export). */
     snprintf(
         text,
         sizeof(text),

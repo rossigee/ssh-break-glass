@@ -1,5 +1,5 @@
 /*
- * Signing protocol framing (spec.md, "Signing protocol").
+ * Signing protocol framing (README.md, "Signing protocol").
  * All integers are little-endian.
  *
  *   offset 0      magic 0xA5

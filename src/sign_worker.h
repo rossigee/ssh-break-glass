@@ -1,5 +1,5 @@
 /*
- * Signing over USB serial (spec.md, "Signing" and "Signing protocol").
+ * Signing over USB serial (README.md, "Signing" and "Signing protocol").
  * A worker thread owns the serial session. The GUI thread shows approvals and
  * reports the operator's decision through sign_worker_decide().
  */

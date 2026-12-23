@@ -1,4 +1,4 @@
-# Flipper Zero application manifest for the SSH break-glass key (spec.md, version 1).
+# Flipper Zero application manifest for the SSH break-glass key (README.md, Version 1 requirements).
 #
 # Build with ufbt from this directory:  ufbt build
 # Install to a connected device:        ufbt launch

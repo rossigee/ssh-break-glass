@@ -1,5 +1,5 @@
 /*
- * Shared declarations for the SSH break-glass Flipper app (spec.md, version 1).
+ * Shared declarations for the SSH break-glass Flipper app (README.md, Version 1 requirements).
  */
 #ifndef SSH_BG_H
 #define SSH_BG_H
@@ -17,7 +17,7 @@
 
 #include "bg_export.h"
 
-/* Device-side locations (spec.md: seed on /int/ only; card gets export files only). */
+/* Device-side locations (README.md, Key generation: seed on /int/ only; card gets export files only). */
 #define BG_KEY_COMMENT "ssh-break-glass"
 #define BG_SEED_PATH INT_PATH("ssh_break_glass/seed.bin")
 #define BG_STATE_PATH INT_PATH("ssh_break_glass/state.txt")
@@ -30,7 +30,7 @@
 #define BG_PASS_MIN_LEN 20
 #define BG_PASS_MAX BG_EXPORT_MAX_PASS
 
-/* Signing approval window (spec.md, Device behaviour step 4). */
+/* Signing approval window (README.md, Signing protocol, Device behaviour step 4). */
 #ifndef BG_APPROVE_TIMEOUT_MS
 #define BG_APPROVE_TIMEOUT_MS 30000
 #endif

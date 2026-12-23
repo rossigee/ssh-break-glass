@@ -234,7 +234,7 @@ static void finish_request(SignWorker* w, Outcome outcome) {
             send_sign_response(w->pending.request_id, BG_STATUS_APPROVED, sig);
             stage_status(w, "Last request approved");
         } else {
-            /* The spec defines no status for an internal failure. Denied is the safe report. */
+            /* The requirements define no status for an internal failure. Denied is the safe report. */
             send_sign_response(w->pending.request_id, BG_STATUS_DENIED, NULL);
             stage_status(w, "Signing failed, denied");
         }

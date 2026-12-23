@@ -1,7 +1,7 @@
 """Offline tests for the signing probe's framing and CRC.
 
 These need no device. They check the probe against the frame layout in
-spec.md ("Signing protocol") and against the CRC check value used by the C code.
+README.md ("Signing protocol") and against the CRC check value used by the C code.
 
 Run from this directory:  python3 -m unittest -v test_sign_probe
 """
