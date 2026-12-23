@@ -309,6 +309,19 @@ static void phase1_sign(void) {
     h_check(h_screen_contains("Request cancelled"), "disconnect cancels the pending request");
     h_check(h_serial_unread() == 0, "a cancelled request gets no response");
 
+    /*
+     * Two worker posts before the GUI handles any: the approval, then the
+     * cancellation. The GUI must end on the latest screen, never the stale one.
+     */
+    send_request(7, "ssh test login", data6);
+    h_wait_queued(1);
+    h_serial_disconnect();
+    h_wait_queued(2);
+    h_wait_event();
+    h_check(screen_mode_is(ScreenModeSignStatus) && h_screen_contains("Request cancelled"),
+            "back-to-back worker posts: the screen shows the latest state");
+    h_check(h_serial_unread() == 0, "the cancelled request still gets no response");
+
     h_press(InputKeyBack, InputTypeLong);
     h_check(h_usb() == &usb_cdc_dual, "leaving signing restores the previous USB mode");
     h_check(h_menu_has("Show public key"), "leaving signing returns to the menu");

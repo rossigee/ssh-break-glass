@@ -25,6 +25,7 @@ void h_pick(const char* label);   /* move to a menu item by label, then short OK
 void h_text(const char* text);    /* type into the open text input */
 void h_text_clear(void);          /* clear the text input (Back in the input field, held) */
 void h_wait_event(void);          /* block until the app posts a UI event, then handle it */
+void h_wait_queued(size_t n);     /* block until n UI events are queued, without handling them */
 void h_drain(void);               /* handle pending UI events now */
 
 /* What is on screen. */

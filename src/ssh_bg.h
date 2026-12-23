@@ -75,8 +75,14 @@ typedef struct SshBgApp {
     View* screen_view;
     TextInput* text_input;
 
-    /* Written by the GUI or the signing worker, then copied into the view on BG_UI_SHOW_STAGED. */
+    /*
+     * Written only by the GUI thread, then copied into the view.
+     * The signing worker never touches it: it writes posted under post_lock and
+     * posts BG_UI_SHOW_STAGED, and the GUI thread copies posted into staging.
+     */
     ScreenText staging;
+    ScreenText posted;
+    FuriMutex* post_lock;
 
     /* Public key and its text forms, derived from the seed. Valid when has_key. */
     bool has_key;

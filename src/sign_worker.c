@@ -133,10 +133,12 @@ static void send_sign_response(uint32_t id, uint8_t status, const uint8_t* sig) 
     if(n) send_bytes(out, n);
 }
 
-/* ---- Screen staging: the GUI thread copies the staged screen on the event ---- */
+/* ---- Screen posting: the worker writes its slot under a lock; the GUI thread copies it ---- */
 
 static void stage_and_post(SignWorker* w, const ScreenText* text) {
-    memcpy(&w->app->staging, text, sizeof(ScreenText));
+    furi_check(furi_mutex_acquire(w->app->post_lock, FuriWaitForever) == FuriStatusOk);
+    memcpy(&w->app->posted, text, sizeof(ScreenText));
+    furi_check(furi_mutex_release(w->app->post_lock) == FuriStatusOk);
     view_dispatcher_send_custom_event(w->app->views, BG_UI_SHOW_STAGED);
 }
 

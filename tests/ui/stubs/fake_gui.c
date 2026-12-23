@@ -363,6 +363,23 @@ void h_drain(void) {
     }
 }
 
+/* Waits until at least n events are queued, without handling them. */
+void h_wait_queued(size_t n) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    ts.tv_sec += GUARD_MS / 1000;
+
+    pthread_mutex_lock(&g_ev_mu);
+    ev_init();
+    while(g_ev_n < n) {
+        if(pthread_cond_timedwait(&g_ev_cv, &g_ev_mu, &ts) == ETIMEDOUT) {
+            pthread_mutex_unlock(&g_ev_mu);
+            h_fatal("timed out waiting for queued UI events");
+        }
+    }
+    pthread_mutex_unlock(&g_ev_mu);
+}
+
 void h_wait_event(void) {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);

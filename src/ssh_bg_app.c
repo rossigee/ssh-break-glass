@@ -409,6 +409,9 @@ static bool custom_event_callback(void* context, uint32_t event) {
     if(event == BG_UI_SHOW_STAGED) {
         /* Signing worker screens appear only while signing mode is active. */
         if(app->sign) {
+            furi_check(furi_mutex_acquire(app->post_lock, FuriWaitForever) == FuriStatusOk);
+            memcpy(&app->staging, &app->posted, sizeof(app->staging));
+            furi_check(furi_mutex_release(app->post_lock) == FuriStatusOk);
             show_screen(app);
         }
         return true;
@@ -434,6 +437,11 @@ int32_t ssh_bg_app(void* p) {
     app = malloc(sizeof(SshBgApp));
     if(app == NULL) return -1;
     memset(app, 0, sizeof(SshBgApp));
+    app->post_lock = furi_mutex_alloc(FuriMutexTypeNormal);
+    if(app->post_lock == NULL) {
+        free(app);
+        return -1;
+    }
 
     keystore_init();
     refresh_key(app);
@@ -476,6 +484,7 @@ int32_t ssh_bg_app(void* p) {
 
     memset(app->passphrase, 0, sizeof(app->passphrase));
     memset(app->pk, 0, sizeof(app->pk));
+    furi_mutex_free(app->post_lock);
     free(app);
     return 0;
 }

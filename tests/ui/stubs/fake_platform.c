@@ -179,6 +179,39 @@ void furi_delay_ms(uint32_t ms) {
     UNUSED(ms);
 }
 
+struct FuriMutex {
+    pthread_mutex_t mu;
+};
+
+FuriMutex* furi_mutex_alloc(FuriMutexType type) {
+    FuriMutex* m;
+    UNUSED(type);
+    m = calloc(1, sizeof(FuriMutex));
+    if(m == NULL) h_fatal("out of memory");
+    pthread_mutex_init(&m->mu, NULL);
+    return m;
+}
+
+void furi_mutex_free(FuriMutex* mutex) {
+    pthread_mutex_destroy(&mutex->mu);
+    free(mutex);
+}
+
+/* Only the infinite wait is used by the app. */
+FuriStatus furi_mutex_acquire(FuriMutex* mutex, uint32_t timeout) {
+    if(timeout != FuriWaitForever) h_fatal("timed mutex wait not modelled");
+    return pthread_mutex_lock(&mutex->mu) == 0 ? FuriStatusOk : FuriStatusError;
+}
+
+FuriStatus furi_mutex_release(FuriMutex* mutex) {
+    return pthread_mutex_unlock(&mutex->mu) == 0 ? FuriStatusOk : FuriStatusError;
+}
+
+void furi_check_failed(const char* expr) {
+    printf("harness: furi_check failed: %s\n", expr);
+    exit(2);
+}
+
 static Gui* g_gui_record = NULL;
 static Storage* g_storage_record = NULL;
 

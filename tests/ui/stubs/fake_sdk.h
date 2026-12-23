@@ -44,6 +44,27 @@ void furi_delay_ms(uint32_t ms);
 void* furi_record_open(const char* record);
 void furi_record_close(const char* record);
 
+typedef enum {
+    FuriStatusOk = 0,
+    FuriStatusError = -1,
+} FuriStatus;
+
+typedef struct FuriMutex FuriMutex;
+typedef enum {
+    FuriMutexTypeNormal,
+} FuriMutexType;
+
+FuriMutex* furi_mutex_alloc(FuriMutexType type);
+void furi_mutex_free(FuriMutex* mutex);
+FuriStatus furi_mutex_acquire(FuriMutex* mutex, uint32_t timeout);
+FuriStatus furi_mutex_release(FuriMutex* mutex);
+
+void furi_check_failed(const char* expr);
+#define furi_check(expr)                  \
+    do {                                  \
+        if(!(expr)) furi_check_failed(#expr); \
+    } while(0)
+
 #define RECORD_GUI "gui"
 
 /* ---- furi_hal: USB, CDC, HID ---- */
