@@ -258,10 +258,11 @@ static void run_retire(SshBgApp* app) {
     }
     refresh_key(app);
     rebuild_menu(app);
+    /* Five lines at most (BG_SCREEN_LINES). The fingerprint wraps to three, so the rest must be short. */
     stage_begin(app, ScreenModeInfo, "Retired", "Back to menu");
-    stage_text(app, "New key:");
     stage_text(app, app->fingerprint);
-    stage_text(app, "Publish it to every node, then record the incident.");
+    stage_text(app, "Publish to all nodes.");
+    stage_text(app, "Log incident [redacted].");
     show_screen(app);
 }
 
@@ -300,10 +301,11 @@ static void passphrase_done(void* context) {
     memset(app->passphrase, 0, sizeof(app->passphrase));
 
     if(ok) {
+        /* Five lines at most (BG_SCREEN_LINES). The fingerprint wraps to three, so the rest must be short. */
         stage_begin(app, ScreenModeInfo, "Export written", "Back to menu");
-        stage_text(app, "Key and record are on the card.");
+        stage_text(app, "Key and record written.");
         stage_text(app, app->fingerprint);
-        stage_text(app, "Record an incident under [redacted].");
+        stage_text(app, "Log incident [redacted].");
         show_screen(app);
         rebuild_menu(app);
     } else {
