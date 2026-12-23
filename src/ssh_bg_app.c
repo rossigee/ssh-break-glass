@@ -262,7 +262,7 @@ static void run_retire(SshBgApp* app) {
     stage_begin(app, ScreenModeInfo, "Retired", "Back to menu");
     stage_text(app, app->fingerprint);
     stage_text(app, "Publish to all nodes.");
-    stage_text(app, "Log incident [redacted].");
+    stage_text(app, "Log the incident.");
     show_screen(app);
 }
 
@@ -305,7 +305,7 @@ static void passphrase_done(void* context) {
         stage_begin(app, ScreenModeInfo, "Export written", "Back to menu");
         stage_text(app, "Key and record written.");
         stage_text(app, app->fingerprint);
-        stage_text(app, "Log incident [redacted].");
+        stage_text(app, "Log the incident.");
         show_screen(app);
         rebuild_menu(app);
     } else {

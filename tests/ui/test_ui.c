@@ -356,7 +356,7 @@ static void phase1_export(void) {
     h_press(InputKeyOk, InputTypeShort);
     h_render();
     h_check(h_screen_contains("Export written"), "a valid passphrase writes the export");
-    h_check(h_screen_contains("[redacted]"), "the export screen reminds to record an incident");
+    h_check(h_screen_contains("Log the incident."), "the export screen reminds to record an incident");
 
     h_check(exists_in_root("ext/ssh_break_glass/export.key"), "export.key is on the card");
     h_check(exists_in_root("ext/ssh_break_glass/export.record"), "export.record is on the card");
@@ -452,7 +452,7 @@ static void phase2(void) {
     fingerprint_of(pk_now, fp_new);
     h_check(strcmp(fp_new, g_fp_phase1) != 0, "retire: the new fingerprint differs from the old one");
     h_check(h_screen_contains(fp_new), "retire: the new fingerprint is on screen");
-    h_check(h_screen_contains("[redacted]"), "retire: the incident reminder is on screen");
+    h_check(h_screen_contains("Log the incident."), "retire: the incident reminder is on screen");
     h_check(!exists_in_root("ext/ssh_break_glass/export.key") &&
                 !exists_in_root("ext/ssh_break_glass/export.record"),
             "retire: the card export is deleted");

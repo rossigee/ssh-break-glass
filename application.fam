@@ -21,6 +21,7 @@ App(
     fap_version="0.1",
     fap_author="golder",
     fap_description="Offline break-glass SSH key: generate, type, sign over USB, export once",
+    fap_icon="icon.png",
     # Firmware mbedtls provides AES-256-CTR for the break-glass export.
     fap_libs=["mbedtls"],
     fap_private_libs=[

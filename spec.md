@@ -1,12 +1,10 @@
 ---
 title: "Flipper Zero offline SSH key: specification"
 description: "Specification for an offline hardware device that generates and holds an ED25519 SSH key, in two versions: version 1 without readout protection, version 2 with it"
-doc_id: "[redacted]"
 doc_type: "guide"
 domains: ["information"]
 status: "draft"
 owner: "Ross Golder"
-related: ["[redacted] emergency SSH key", "[redacted] roles and authority", "[redacted] encryption standard", "[redacted] access ledger design"]
 tags: ["ssh", "hardware", "flipper-zero", "emergency-key"]
 ---
 
@@ -14,11 +12,11 @@ tags: ["ssh", "hardware", "flipper-zero", "emergency-key"]
 
 ## Purpose
 
-This specifies an offline device that holds an ED25519 SSH key as a break-glass emergency login key for the platform. The key normally stays on the device. In an emergency it can be exported once to a microSD card, so that it can be loaded into a laptop for the emergency procedure. After the emergency, the key is retired and a new one is generated and published. It is intended to replace the RSA emergency key recorded as [redacted], which is covered by the urgent issue ([redacted]).
+This specifies an offline device that holds an ED25519 SSH key as a break-glass emergency login key for the platform. The key normally stays on the device. In an emergency it can be exported once to a microSD card, so that it can be loaded into a laptop for the emergency procedure. After the emergency, the key is retired and a new one is generated and published. It is intended to replace the existing RSA emergency key.
 
 ## Scope
 
-This covers the device, its firmware application, how its public key is delivered, and how it signs when it is connected to a laptop. It does not cover the nodes' `authorized_keys` deployment, which is part of [redacted]. The host-side agent shim that connects `ssh` to the device's USB serial interface is deferred. It is not part of the first build.
+This covers the device, its firmware application, how its public key is delivered, and how it signs when it is connected to a laptop. It does not cover the nodes' `authorized_keys` deployment, which is handled separately. The host-side agent shim that connects `ssh` to the device's USB serial interface is deferred. It is not part of the first build.
 
 ## Versions
 
@@ -118,7 +116,7 @@ Break-glass is a deliberate emergency action. It is the only way the seed leaves
 2. The device writes the private key to the microSD card in OpenSSH format (`openssh-key-v1`), encrypted with a passphrase using `bcrypt_pbkdf` for key derivation and `aes256-ctr` for encryption, at 16 rounds or more. These are proposed for approval. The key is never written unencrypted.
 3. The passphrase is set at provisioning. It is held separately from the device and the card, and its location is recorded in the key register. The passphrase itself is not recorded in any document or register.
 4. The device writes an export record to the card: a timestamp, the public key's fingerprint and the device's identifier. The record contains no seed.
-5. Each export is recorded as an incident under [redacted], with the reason for it.
+5. Each export is recorded as an incident in the incident register, with the reason for it.
 
 ### Break-glass use
 
@@ -182,7 +180,7 @@ Not in version 1 or version 2. Recorded here so it is not lost.
 
 ### ECDSA P-384 key support
 
-Add an ECDSA key on the NIST P-384 curve as an alternative to ED25519. [redacted] allows both ED25519 and ECDSA for SSH keys, so this would not conflict with the standard. ED25519 stays the default.
+Add an ECDSA key on the NIST P-384 curve as an alternative to ED25519. The encryption standard allows both ED25519 and ECDSA for SSH keys, so this would not conflict with it. ED25519 stays the default.
 
 Points to settle before this is planned:
 
@@ -192,12 +190,4 @@ Points to settle before this is planned:
 4. The public key line would be `ecdsa-sha2-nistp384`, and the break-glass export would use the OpenSSH format for ECDSA keys. The passphrase and encryption rules in line 67 would apply unchanged.
 5. The signing protocol (lines 63 onward) carries raw signature bytes only. The SSH signature encoding for ECDSA is host-side, in the deferred shim.
 6. Whether the device's crypto library supports P-384 is open. It is not checked.
-
-## Related
-
-- [redacted]: the RSA emergency key this would replace (urgent issue [redacted]).
-- [redacted]: roles and authority, including key custody and break-glass.
-- [redacted]: incident response procedure, for recording each export.
-- [redacted]: encryption standard, which requires ED25519 or ECDSA for SSH keys.
-- [redacted]: access ledger design. A device's public key is one of the identities it records.
 

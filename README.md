@@ -178,8 +178,8 @@ needs your confirmation.
   then clears the exported flag. If the card is not present, it refuses. The
   steps "remove the old key from authorized_keys" and "record the incident" are
   shown as text, not done by the app.
-- **Incidents.** Each export shows a reminder to record an incident under
-  [redacted]. The app does not record it.
+- **Incidents.** Each export shows a reminder to log the incident. The app does
+  not record it.
 - **Typing.** The line is followed by a newline. Host keyboard layout must be US.
 - **USB mode.** Typing uses HID mode. Signing uses serial mode. The two are
   never active together, as the spec says. The app saves and restores the
@@ -191,3 +191,9 @@ needs your confirmation.
 - ECDSA P-384 (wishlist in the spec).
 - Version 2 (readout protection).
 - Anything on the device has only been compiled and linked, not run.
+
+## Licence
+
+The project code is licensed under the GNU General Public License v3.0 (see
+[LICENSE](LICENSE)). The vendored code keeps its own licences, which are
+compatible with GPL-3.0 (see [lib/README.md](lib/README.md)).
