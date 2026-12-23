@@ -1,0 +1,49 @@
+# Flipper Zero application manifest for the SSH break-glass key (spec.md, version 1).
+#
+# Build with ufbt from this directory:  ufbt build
+# Install to a connected device:        ufbt launch
+#
+# Layout:
+#   src/              app code (UI, keystore, USB signing and typing)
+#   lib/bg_core/      portable core: framing, OpenSSH key encoding, export, bcrypt_pbkdf
+#   lib/openssh/      vendored OpenBSD/OpenSSH Blowfish and SHA-2 (see lib/README.md)
+#   lib/ed25519-donna/ vendored RFC 8032 Ed25519 (see lib/README.md)
+
+App(
+    appid="ssh_break_glass",
+    name="SSH Break-Glass",
+    apptype=FlipperAppType.EXTERNAL,
+    entry_point="ssh_bg_app",
+    # The export path holds about 2.8 KB of buffers on the stack (lib/bg_core/bg_export.c).
+    stack_size=8 * 1024,
+    sources=["src/*.c*"],
+    fap_category="Tools",
+    fap_version="0.1",
+    fap_author="golder",
+    fap_description="Offline break-glass SSH key: generate, type, sign over USB, export once",
+    # Firmware mbedtls provides AES-256-CTR for the break-glass export.
+    fap_libs=["mbedtls"],
+    fap_private_libs=[
+        # Listed in link order: bg_core refers to openssh and ed25519-donna, so it comes first.
+        Lib(
+            name="bg_core",
+            fap_include_paths=["."],
+            sources=["*.c"],
+            cincludes=["lib/openssh", "lib/ed25519-donna"],
+        ),
+        Lib(
+            name="ed25519-donna",
+            fap_include_paths=["."],
+            sources=["ed25519.c"],
+            # Upstream code: warnings are reported but not fatal (implicit-fallthrough in modm-donna).
+            cflags=["-Wno-error"],
+            cdefines=["ED25519_REFHASH", "ED25519_CUSTOMRANDOM"],
+        ),
+        Lib(
+            name="openssh",
+            fap_include_paths=["."],
+            sources=["blowfish.c", "sha2.c"],
+            cflags=["-Wno-attributes"],
+        ),
+    ],
+)
