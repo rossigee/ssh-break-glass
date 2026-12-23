@@ -46,6 +46,27 @@ jobs:
             sh tests/host/run.sh
           fi
 
+  ui:
+    name: UI harness (${{ matrix.build }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        build: [strict, sanitize]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install OpenSSL headers and OpenSSH client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libssl-dev openssh-client gcc
+      - name: Run the UI harness
+        run: |
+          if [ "${{ matrix.build }}" = "sanitize" ]; then
+            sh tests/ui/run.sh --sanitize
+          else
+            sh tests/ui/run.sh
+          fi
+
   probe:
     name: signing probe unit tests
     runs-on: ubuntu-latest

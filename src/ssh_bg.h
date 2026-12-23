@@ -31,7 +31,9 @@
 #define BG_PASS_MAX BG_EXPORT_MAX_PASS
 
 /* Signing approval window (spec.md, Device behaviour step 4). */
+#ifndef BG_APPROVE_TIMEOUT_MS
 #define BG_APPROVE_TIMEOUT_MS 30000
+#endif
 
 /* Custom event posted to the view dispatcher: copy the staged screen into the view. */
 #define BG_UI_SHOW_STAGED 1

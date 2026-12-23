@@ -20,7 +20,8 @@ remains.
 | `lib/openssh/`, `lib/ed25519-donna/` | Vendored crypto, with provenance in [lib/README.md](lib/README.md) |
 | `tests/host/` | Host unit tests and `run.sh`, which checks output against `ssh-keygen` |
 | `tests/hw/` | Signing probe for hardware, its offline unit tests, and pinned requirements |
-| `.github/workflows/ci.yml` | CI: whitespace, host tests (strict and sanitized), probe tests, FAP build |
+| `tests/ui/` | Host UI harness: runs the app's own screens and USB logic against an SDK model |
+| `.github/workflows/ci.yml` | CI: whitespace, host and UI tests (strict and sanitized), probe tests, FAP build |
 
 ## Build
 
@@ -56,6 +57,42 @@ It also checks the following with the real OpenSSH tools:
 - OpenSSH signs with the exported key and verifies the signature against the
   device's public key line.
 
+## UI harness
+
+`tests/ui/run.sh` runs the app's own code on the host. The sources in `src/`
+compile unchanged against `tests/ui/stubs/fake_sdk.h`, which declares the Flipper
+SDK 1.5.1 functions the app uses, with signatures copied from the SDK headers.
+The scenario in `tests/ui/test_ui.c` presses buttons, sends serial frames as a
+laptop would, and checks what each screen shows and what the USB output carries.
+
+```sh
+sh tests/ui/run.sh              # strict build
+sh tests/ui/run.sh --sanitize   # with AddressSanitizer and UBSan
+```
+
+The run has two phases, and the OpenSSH checks run between them:
+
+1. A fresh device: generate, show, type, sign (approve, deny, busy, bad CRC,
+   timeout, disconnect), export with a passphrase, and the card contents.
+   `ssh-keygen` then loads the export, derives the typed key, and matches the
+   record's fingerprint.
+2. A restart: the exported state and the key persist, a retire without the card
+   is refused, then a retire with the card removes the export and changes the key.
+
+The harness prints each screen with its device coordinates (`y=9` is the title
+row, `y=63` the hint row), so the layout can be read from the output.
+
+What the model does not cover, so the device checklist still applies:
+
+- Display layout and text metrics: the harness knows only the text and the row
+  it is drawn at, not glyph widths. Line wraps are at 23 characters, as in the app.
+- USB mode switching timing, HID key timing, and what a real host accepts.
+- Storage: a host directory stands in for `/int` and `/ext`. The card is a flag.
+- Text input: the minimum length is enforced by the harness (OK does nothing below
+  it). The device's own behaviour at that point is not modelled.
+- Threads: real threads and real time are used, so the approval timeout runs in
+  one second in tests (`BG_APPROVE_TIMEOUT_MS=1000`). The device uses 30 seconds.
+
 ## Probe tests
 
 The signing probe's framing and CRC have offline unit tests. They need no device:
@@ -73,6 +110,7 @@ cd tests/hw && python3 -m unittest -v test_sign_probe
 |---|---|
 | `hygiene` | No trailing whitespace in project-owned files (vendored code excluded) |
 | `host` | Host tests, strict and with sanitizers, against OpenSSH |
+| `ui` | UI harness, strict and with sanitizers, including the OpenSSH checks |
 | `probe` | Probe unit tests and compilation |
 | `device` | `ufbt build` of the FAP; the built `.fap` is uploaded as an artifact |
 
