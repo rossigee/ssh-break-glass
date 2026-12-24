@@ -14,6 +14,17 @@ remains.
 
 This describes an offline device that holds an ED25519 SSH key as a break-glass emergency login key for the platform. The key normally stays on the device. In an emergency it can be exported once to a microSD card, so that it can be loaded into a laptop for the emergency procedure. After the emergency, the key is retired and a new one is generated and published. It is intended to replace the existing RSA emergency key.
 
+## Advantages over a Flipper U2F key
+
+Compared with the stock U2F app on a Flipper Zero:
+
+- **Ed25519 SSH key.** The device holds an OpenSSH Ed25519 key. A U2F credential is ECDSA P-256 under the U2F standard, so the two are not interchangeable for SSH.
+- **Offline emergency use.** Once exported, the key works without the device, so it is usable when the device is lost or unavailable. A U2F key cannot be used this way.
+- **Visible approval.** Each signing request shows the SHA256 of its data on the device before the button press. A U2F touch shows nothing to the operator.
+- **Key stays on the device in normal use.** Signing over USB sends no key material to the host. The host-side shim that makes this usable from `ssh` is deferred (see Scope), so this advantage is not yet available end to end.
+
+These advantages have costs, set out under Known limits. The version 1 key can be read from flash with a debug probe, and the break-glass export copies the key to the card and to the laptop.
+
 ## Scope
 
 This covers the device, its firmware application, how its public key is delivered, and how it signs when it is connected to a laptop. It does not cover the nodes' `authorized_keys` deployment, which is handled separately. The host-side agent shim that connects `ssh` to the device's USB serial interface is deferred. It is not part of the first build.
