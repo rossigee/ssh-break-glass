@@ -3,6 +3,9 @@
 #include <furi.h>
 #include <furi_hal.h>
 #include <furi_hal_usb_cdc.h>
+#include <cli/cli_vcp.h>
+#include <notification/notification_messages.h>
+#include <ssh_break_glass_icons.h>
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -21,8 +24,7 @@
 #define RX_CAP (BG_FRAME_HEADER_LEN + BG_FRAME_MAX_PAYLOAD + BG_FRAME_CRC_LEN)
 /* Bytes read from the CDC endpoint per call. */
 #define CDC_CHUNK 64
-#define WORKER_STACK (6 * 1024)
-#define HINT_LEAVE "Hold Back to leave"
+#define WORKER_STACK (12 * 1024)
 
 /* Worker flags, set from the USB callbacks and the GUI thread. */
 enum {
@@ -31,6 +33,7 @@ enum {
     EVT_DISCONNECT = 1u << 2,
     EVT_APPROVE = 1u << 3,
     EVT_DENY = 1u << 4,
+    EVT_CONNECT = 1u << 5,
 };
 
 /* Outcome of waiting for the operator. */
@@ -61,6 +64,12 @@ struct SignWorker {
     bool pending_active;
     PendingRequest pending;
     bool stopping;
+
+    /* Host connection, as last reported by USB. */
+    bool connected;
+    /* A result is on screen until linger_until, then the idle screen returns. */
+    bool linger;
+    uint32_t linger_until;
 };
 
 static void handle_frame(SignWorker* w, const uint8_t* frame, size_t len);
@@ -74,9 +83,14 @@ static void cdc_rx_cb(void* context) {
 
 static void cdc_state_cb(void* context, CdcState state) {
     SignWorker* w = context;
-    if(state != CdcStateConnected) {
-        furi_thread_flags_set(w->id, EVT_DISCONNECT);
-    }
+    furi_thread_flags_set(w->id, state == CdcStateConnected ? EVT_CONNECT : EVT_DISCONNECT);
+}
+
+/* Plays a notification sequence (vibration, LED, backlight). Safe from the worker thread. */
+static void notify(const NotificationSequence* sequence) {
+    NotificationApp* notes = furi_record_open(RECORD_NOTIFICATION);
+    notification_message(notes, sequence);
+    furi_record_close(RECORD_NOTIFICATION);
 }
 
 static void cdc_noop_tx(void* context) {
@@ -93,10 +107,6 @@ static void cdc_noop_config(void* context, struct usb_cdc_line_coding* config) {
     (void)config;
 }
 
-static void cdc_noop_state(void* context, CdcState state) {
-    (void)context;
-    (void)state;
-}
 
 /* Installed for the duration of the session. */
 static CdcCallbacks session_callbacks = {
@@ -107,28 +117,24 @@ static CdcCallbacks session_callbacks = {
     .config_callback = cdc_noop_config,
 };
 
-/* Installed after the session, so the USB layer never calls into a freed worker. */
-static CdcCallbacks idle_callbacks = {
-    .tx_ep_callback = cdc_noop_tx,
-    .rx_ep_callback = cdc_noop_tx,
-    .state_callback = cdc_noop_state,
-    .ctrl_line_callback = cdc_noop_ctrl,
-    .config_callback = cdc_noop_config,
-};
-
 /* ---- Output ---- */
 
+/* A reply longer than one 64-byte USB packet is sent as a full packet, a 10 ms pause, then the rest.
+ * Observed on the host: sent in one call, the tail of a 75-byte approval was lost. The pause fixed it
+ * in testing. The cause in the USB layer is not known. */
 static void send_bytes(const uint8_t* buf, size_t len) {
-    size_t off = 0;
-    while(off < len) {
-        size_t chunk = len - off < CDC_CHUNK ? len - off : CDC_CHUNK;
-        furi_hal_cdc_send(CDC_IF, (uint8_t*)buf + off, (uint16_t)chunk);
-        off += chunk;
+    if(len <= 64) {
+        furi_hal_cdc_send(CDC_IF, (uint8_t*)buf, (uint16_t)len);
+        return;
     }
+    furi_hal_cdc_send(CDC_IF, (uint8_t*)buf, 64);
+    furi_delay_ms(10);
+    furi_hal_cdc_send(CDC_IF, (uint8_t*)buf + 64, (uint16_t)(len - 64));
 }
 
 static void send_sign_response(uint32_t id, uint8_t status, const uint8_t* sig) {
-    uint8_t out[BG_FRAME_HEADER_LEN + 5 + BG_SIGNATURE_LEN + BG_FRAME_CRC_LEN];
+    /* Static: only the worker thread sends replies, so one buffer is enough. */
+    static uint8_t out[BG_FRAME_HEADER_LEN + 5 + BG_SIGNATURE_LEN + BG_FRAME_CRC_LEN];
     size_t n = bg_sign_response_encode(id, status, sig, out, sizeof(out));
     if(n) send_bytes(out, n);
 }
@@ -142,18 +148,32 @@ static void stage_and_post(SignWorker* w, const ScreenText* text) {
     view_dispatcher_send_custom_event(w->app->views, BG_UI_SHOW_STAGED);
 }
 
-static void stage_status(SignWorker* w, const char* line) {
+/* A status screen: an icon and one line of text. The line must fit in one row. */
+static void stage_screen(SignWorker* w, const Icon* icon, const char* line) {
     ScreenText text;
-    size_t count = 0;
     memset(&text, 0, sizeof(text));
     text.mode = ScreenModeSignStatus;
     strncpy(text.title, "Sign over USB", sizeof(text.title) - 1);
-    if(line) {
-        screen_wrap(line, text.lines, BG_SCREEN_LINES, &count, BG_SCREEN_LINE_LEN - 1);
-    }
-    text.count = (uint8_t)count;
-    strncpy(text.hint, HINT_LEAVE, sizeof(text.hint) - 1);
+    text.icon = icon;
+    strncpy(text.lines[0], line, BG_SCREEN_LINE_LEN - 1);
+    text.count = 1;
     stage_and_post(w, &text);
+}
+
+/* The screen with nothing to decide: waiting for a host, or asking for one to connect. */
+static void stage_idle(SignWorker* w) {
+    if(w->connected) {
+        stage_screen(w, &I_Connected_62x31, "Waiting for requests.");
+    } else {
+        stage_screen(w, &I_Connect_me_62x31, "Connect to a computer");
+    }
+}
+
+/* A result (approved, denied, ...) stays on screen for BG_RESULT_LINGER_MS, then the idle screen returns. */
+static void stage_result(SignWorker* w, const Icon* icon, const char* line) {
+    stage_screen(w, icon, line);
+    w->linger = true;
+    w->linger_until = furi_get_tick() + BG_RESULT_LINGER_MS;
 }
 
 static void hex_encode(const uint8_t* bytes, size_t len, char* out) {
@@ -222,6 +242,8 @@ static bool accept_request(SignWorker* w, const uint8_t* payload, uint16_t paylo
     w->pending.data_len = req.data_len;
     memcpy(w->pending.data, req.data, req.data_len);
     w->pending_active = true;
+    /* A new request replaces whatever result was on screen. */
+    w->linger = false;
     stage_approval(w);
     return true;
 }
@@ -232,25 +254,29 @@ static void finish_request(SignWorker* w, Outcome outcome) {
         uint8_t sig[BG_SIGNATURE_LEN];
         if(keystore_sign(w->pending.data, w->pending.data_len, w->pk, sig)) {
             send_sign_response(w->pending.request_id, BG_STATUS_APPROVED, sig);
-            stage_status(w, "Last request approved");
+            notify(&sequence_set_green_255);
+            stage_result(w, &I_Connected_62x31, "Approved.");
         } else {
             /* The requirements define no status for an internal failure. Denied is the safe report. */
             send_sign_response(w->pending.request_id, BG_STATUS_DENIED, NULL);
-            stage_status(w, "Signing failed, denied");
+            notify(&sequence_set_red_255);
+            stage_result(w, &I_Error_62x31, "Signing failed.");
         }
         memset(sig, 0, sizeof(sig));
         break;
     }
     case OutcomeDenied:
         send_sign_response(w->pending.request_id, BG_STATUS_DENIED, NULL);
-        stage_status(w, "Last request denied");
+        notify(&sequence_set_red_255);
+        stage_result(w, &I_Error_62x31, "Denied.");
         break;
     case OutcomeTimeout:
         send_sign_response(w->pending.request_id, BG_STATUS_TIMEOUT, NULL);
-        stage_status(w, "Last request timed out");
+        notify(&sequence_set_red_255);
+        stage_result(w, &I_Error_62x31, "Timed out.");
         break;
     case OutcomeAbort:
-        stage_status(w, "Request cancelled");
+        stage_result(w, &I_Error_62x31, "Request cancelled");
         break;
     }
     memset(w->pending.data, 0, sizeof(w->pending.data));
@@ -307,7 +333,7 @@ static Outcome await_decision(SignWorker* w) {
         if((int32_t)(deadline - now) <= 0) return OutcomeTimeout;
 
         flags = furi_thread_flags_wait(
-            EVT_RX | EVT_APPROVE | EVT_DENY | EVT_STOP | EVT_DISCONNECT,
+            EVT_RX | EVT_APPROVE | EVT_DENY | EVT_STOP | EVT_DISCONNECT | EVT_CONNECT,
             FuriFlagWaitAny,
             deadline - now);
         if(flags & FuriFlagError) continue;
@@ -316,7 +342,11 @@ static Outcome await_decision(SignWorker* w) {
             w->stopping = true;
             return OutcomeAbort;
         }
-        if(flags & EVT_DISCONNECT) return OutcomeAbort;
+        if(flags & EVT_DISCONNECT) {
+            w->connected = false;
+            return OutcomeAbort;
+        }
+        if(flags & EVT_CONNECT) w->connected = true;
         if(flags & EVT_RX) {
             pump_serial(w);
             if(w->stopping) return OutcomeAbort;
@@ -328,7 +358,8 @@ static Outcome await_decision(SignWorker* w) {
 
 static void handle_frame(SignWorker* w, const uint8_t* frame, size_t len) {
     bg_frame_t f;
-    uint8_t out[BG_FRAME_HEADER_LEN + 1 + 32 + BG_FRAME_CRC_LEN];
+    /* Static: only the worker thread sends replies, so one buffer is enough. */
+    static uint8_t out[BG_FRAME_HEADER_LEN + 1 + 32 + BG_FRAME_CRC_LEN];
 
     if(bg_frame_decode(frame, len, &f) != 0) {
         send_sign_response(0, BG_STATUS_BAD_REQUEST, NULL);
@@ -347,7 +378,12 @@ static void handle_frame(SignWorker* w, const uint8_t* frame, size_t len) {
     }
     case BG_MSG_SIGN_REQUEST:
         if(accept_request(w, f.payload, f.payload_len)) {
+            /* Tell the operator a request is waiting: buzz, blink, and keep the backlight on. */
+            notify(&sequence_display_backlight_enforce_on);
+            notify(&sequence_single_vibro);
+            notify(&sequence_blink_magenta_10);
             Outcome outcome = await_decision(w);
+            notify(&sequence_display_backlight_enforce_auto);
             if(w->stopping) {
                 w->pending_active = false;
                 return;
@@ -361,19 +397,49 @@ static void handle_frame(SignWorker* w, const uint8_t* frame, size_t len) {
     }
 }
 
+/* Ends a result's linger once it has run out, and returns to the idle screen. */
+static void expire_linger(SignWorker* w) {
+    if(w->linger && (int32_t)(w->linger_until - furi_get_tick()) <= 0) {
+        w->linger = false;
+        notify(&sequence_reset_rgb);
+        stage_idle(w);
+    }
+}
+
 static int32_t worker_main(void* context) {
     SignWorker* w = context;
 
     for(;;) {
-        uint32_t flags = furi_thread_flags_wait(
-            EVT_RX | EVT_STOP | EVT_DISCONNECT, FuriFlagWaitAny, FuriWaitForever);
-        if(flags & FuriFlagError) continue;
+        uint32_t timeout = FuriWaitForever;
+        uint32_t flags;
+
+        if(w->linger) {
+            int32_t left = (int32_t)(w->linger_until - furi_get_tick());
+            timeout = left > 0 ? (uint32_t)left : 0;
+        }
+        flags = furi_thread_flags_wait(
+            EVT_RX | EVT_STOP | EVT_DISCONNECT | EVT_CONNECT, FuriFlagWaitAny, timeout);
+        if(flags & FuriFlagError) {
+            /* Timed out: only a lingering result can time out here. */
+            expire_linger(w);
+            continue;
+        }
         if(flags & EVT_STOP) break;
         if(flags & EVT_DISCONNECT) {
             w->rx_len = 0;
-            continue;
+            w->connected = false;
+            if(!w->linger) stage_idle(w);
+        }
+        if(flags & EVT_CONNECT) {
+            w->connected = true;
+            if(!w->linger) stage_idle(w);
         }
         if(flags & EVT_RX) {
+            /* Bytes from the host mean it is connected, even if the USB state event was missed. */
+            if(!w->connected) {
+                w->connected = true;
+                if(!w->linger) stage_idle(w);
+            }
             pump_serial(w);
             if(w->stopping) break;
         }
@@ -382,6 +448,17 @@ static int32_t worker_main(void* context) {
 }
 
 /* ---- Public API ---- */
+
+/* The firmware's CLI owns the serial port normally. A signing session takes it over; the CLI gets it back on stop. */
+static void cli_vcp_set(bool enable) {
+    CliVcp* vcp = furi_record_open(RECORD_CLI_VCP);
+    if(enable) {
+        cli_vcp_enable(vcp);
+    } else {
+        cli_vcp_disable(vcp);
+    }
+    furi_record_close(RECORD_CLI_VCP);
+}
 
 SignWorker* sign_worker_start(SshBgApp* app) {
     SignWorker* w = malloc(sizeof(SignWorker));
@@ -398,9 +475,11 @@ SignWorker* sign_worker_start(SshBgApp* app) {
     w->id = furi_thread_get_id(w->thread);
 
     app->saved_usb = furi_hal_usb_get_config();
+    cli_vcp_set(false);
     furi_hal_cdc_set_callbacks(CDC_IF, &session_callbacks, w);
     if(!furi_hal_usb_set_config(&usb_cdc_single, NULL)) {
-        furi_hal_cdc_set_callbacks(CDC_IF, &idle_callbacks, NULL);
+        furi_hal_cdc_set_callbacks(CDC_IF, NULL, NULL);
+        cli_vcp_set(true);
         furi_thread_free(w->thread);
         free(w);
         return NULL;
@@ -417,12 +496,19 @@ void sign_worker_decide(SignWorker* worker, bool approve) {
 void sign_worker_stop(SignWorker* worker) {
     SshBgApp* app = worker->app;
 
+    /* Clear the callbacks before the thread goes away: they signal the worker's thread id.
+     * NULL, not app code, because the app's code is unloaded when it exits. */
+    furi_hal_cdc_set_callbacks(CDC_IF, NULL, NULL);
+
     furi_thread_flags_set(worker->id, EVT_STOP);
     furi_thread_join(worker->thread);
     furi_thread_free(worker->thread);
 
-    furi_hal_cdc_set_callbacks(CDC_IF, &idle_callbacks, NULL);
+    /* Clear any LED left by a result on screen. */
+    notify(&sequence_reset_rgb);
     furi_hal_usb_set_config(app->saved_usb, NULL);
+    /* Give the port back to the firmware CLI, which installs its own USB handlers. */
+    cli_vcp_set(true);
 
     memset(worker->pending.data, 0, sizeof(worker->pending.data));
     free(worker);

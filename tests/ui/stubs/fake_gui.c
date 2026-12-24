@@ -117,6 +117,35 @@ void canvas_draw_str(Canvas* canvas, int32_t x, int32_t y, const char* str) {
     canvas->n++;
 }
 
+/* Alignment is not modelled: the text is drawn at x, y, as the app asks. See README (UI harness). */
+void canvas_draw_str_aligned(
+    Canvas* canvas,
+    int32_t x,
+    int32_t y,
+    Align horizontal,
+    Align vertical,
+    const char* str) {
+    UNUSED(horizontal);
+    UNUSED(vertical);
+    canvas_draw_str(canvas, x, y, str);
+}
+
+/* Icons are drawn as their name, so a test can see which one the screen shows. */
+void canvas_draw_icon(Canvas* canvas, int32_t x, int32_t y, const Icon* icon) {
+    if(canvas->n >= MAX_CANVAS_OPS) return;
+    canvas->ops[canvas->n].x = x;
+    canvas->ops[canvas->n].y = y;
+    canvas->ops[canvas->n].font = canvas->font;
+    snprintf(canvas->ops[canvas->n].text, sizeof(canvas->ops[canvas->n].text), "[icon %s]", icon->name);
+    canvas->n++;
+}
+
+/* The bundle of icons the app uses (ssh_break_glass_icons.h). */
+const Icon I_Connect_me_62x31 = {"Connect_me_62x31"};
+const Icon I_Connected_62x31 = {"Connected_62x31"};
+const Icon I_Auth_62x31 = {"Auth_62x31"};
+const Icon I_Error_62x31 = {"Error_62x31"};
+
 /* ---- views ---- */
 
 View* view_alloc(void) {

@@ -44,11 +44,16 @@ void h_typed_reset(void);
 
 /* Serial (CDC). */
 void h_serial_push(const uint8_t* data, size_t len);
+void h_serial_connect(void);
 void h_serial_disconnect(void);
 size_t h_serial_wait(size_t min_bytes);  /* block until >= min_bytes are unread; returns unread count */
 size_t h_serial_unread(void);
 size_t h_serial_peek(uint8_t* out, size_t cap);
 void h_serial_consume(size_t n);
+
+/* Notifications (LED, vibration, backlight): what the app asked for since the last clear. */
+void h_notes_clear(void);
+bool h_notes_has(const NotificationSequence* sequence);
 
 /* Checks. A failed check prints FAIL and makes the run exit non-zero. */
 void h_check(bool ok, const char* what);

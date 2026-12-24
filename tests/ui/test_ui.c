@@ -17,6 +17,7 @@
 #include "keystore.h"
 #include "sha2.h"
 #include "ssh_bg.h"
+#include "ssh_break_glass_icons.h"
 
 #include <dirent.h>
 #include <stdio.h>
@@ -136,6 +137,11 @@ static bool screen_mode_is(ScreenMode mode) {
     return h_in_screen() && m != NULL && m->mode == mode;
 }
 
+static bool screen_icon_is(const Icon* icon) {
+    const ScreenText* m = h_screen_model();
+    return h_in_screen() && m != NULL && m->icon == icon;
+}
+
 static void fingerprint_of(const uint8_t pk[32], char out[64]) {
     bg_sshkey_fingerprint(pk, out, 64);
 }
@@ -191,19 +197,29 @@ static void phase1_show_and_type(void) {
     h_pick("Type public key");
     h_render();
     h_check(h_usb() == &usb_hid, "typing switches the USB to HID");
-    h_check(h_screen_contains("Connect to the host over USB"), "type screen asks to connect");
+    h_check(
+        h_screen_contains("Connect to a computer") && screen_icon_is(&I_Connect_me_62x31),
+        "type screen asks to connect, with the connect icon");
 
     h_press(InputKeyOk, InputTypeShort);
     h_check(h_screen_contains("Host not connected"), "OK with no host connected types nothing and says so");
     h_check(h_typed()[0] == '\0', "nothing is typed without a host");
 
     h_set_host(true);
+    h_drain();
+    h_check(
+        screen_icon_is(&I_Connected_62x31) && h_screen_contains("Press OK to type."),
+        "a host that attaches while the screen is open is shown at once");
+
     h_press(InputKeyOk, InputTypeShort);
     h_render();
     h_check(bg_sshkey_line(g_pk, BG_KEY_COMMENT, line, sizeof(line)) == 0, "key line builds");
     snprintf(expect, sizeof(expect), "%s\n", line);
     h_check(strcmp(h_typed(), expect) == 0, "the typed text is the public key line and a newline");
-    h_check(h_screen_contains("Typed. Compare the fingerprint"), "typing reports success");
+    h_check(
+        h_screen_contains("Typed.") && h_screen_contains("fingerprint:"),
+        "typing reports success");
+    h_check(h_screen_contains(g_fp_phase1), "after typing, the screen shows the fingerprint to compare");
     snprintf(g_typed_saved, sizeof(g_typed_saved), "%s", h_typed());
 
     h_press(InputKeyBack, InputTypeLong);
@@ -228,7 +244,16 @@ static void phase1_sign(void) {
     h_pick("Sign over USB");
     h_render();
     h_check(h_usb() == &usb_cdc_single, "signing switches the USB to serial");
-    h_check(h_screen_contains("Waiting for host requests."), "signing waits for host requests");
+    h_check(
+        h_screen_contains("Connect to a computer") && screen_icon_is(&I_Connect_me_62x31),
+        "signing asks for a host connection first, with the connect icon");
+
+    h_serial_connect();
+    h_wait_event();
+    h_render();
+    h_check(
+        h_screen_contains("Waiting for requests.") && screen_icon_is(&I_Connected_62x31),
+        "a host connects: the waiting screen shows the connected icon");
 
     send_frame(BG_MSG_HELLO, payload, 0); /* HELLO has no payload */
     h_check(recv_frame(BG_MSG_HELLO_RESPONSE, payload, &len), "HELLO is answered with HELLO_RESPONSE");
@@ -237,6 +262,7 @@ static void phase1_sign(void) {
         "HELLO_RESPONSE carries protocol 1 and the device public key");
 
     /* Approve. */
+    h_notes_clear();
     send_request(1, "ssh test login", data1);
     h_wait_event();
     h_render();
@@ -255,10 +281,17 @@ static void phase1_sign(void) {
             "approved response: id 1, status APPROVED, 64-byte signature");
     h_check(ed25519_sign_open((const uint8_t*)data1, strlen(data1), g_pk, sig) == 0,
             "the signature verifies against the device public key");
+    h_check(
+        h_notes_has(&sequence_single_vibro) && h_notes_has(&sequence_blink_magenta_10),
+        "a request vibrates and blinks, so the operator notices it");
     h_wait_event();
-    h_check(h_screen_contains("Last request approved"), "status screen reports the approval");
+    h_check(
+        h_screen_contains("Approved.") && screen_icon_is(&I_Connected_62x31),
+        "status screen reports the approval, with the connected icon");
+    h_check(h_notes_has(&sequence_set_green_255), "an approval lights the LED green");
 
     /* Deny. */
+    h_notes_clear();
     send_request(2, "ssh test login", data2);
     h_wait_event();
     h_check(screen_mode_is(ScreenModeApprove), "second request opens approval");
@@ -266,7 +299,10 @@ static void phase1_sign(void) {
     h_check(recv_response(&id, &status, sig, &len) && id == 2 && status == BG_STATUS_DENIED && len == 5,
             "denied request: id 2, status DENIED, no signature");
     h_wait_event();
-    h_check(h_screen_contains("Last request denied"), "status screen reports the denial");
+    h_check(
+        h_screen_contains("Denied.") && screen_icon_is(&I_Error_62x31),
+        "status screen reports the denial, with the error icon");
+    h_check(h_notes_has(&sequence_set_red_255), "a denial lights the LED red");
 
     /* Busy: a second request while one is pending. */
     send_request(3, "ssh test login", data3);
@@ -299,7 +335,8 @@ static void phase1_sign(void) {
     h_wait_event();
     h_check(recv_response(&id, &status, sig, &len) && id == 5 && status == BG_STATUS_TIMEOUT,
             "no press within the window: TIMEOUT");
-    h_check(h_screen_contains("Last request timed out"), "status screen reports the timeout");
+    h_check(h_screen_contains("Timed out.") && screen_icon_is(&I_Error_62x31),
+            "status screen reports the timeout, with the error icon");
 
     /* Disconnect while pending: the request is cancelled and nothing is sent. */
     send_request(6, "ssh test login", data6);

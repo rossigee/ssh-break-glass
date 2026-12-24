@@ -14,6 +14,17 @@ remains.
 
 This describes an offline device that holds an ED25519 SSH key as a break-glass emergency login key for the platform. The key normally stays on the device. In an emergency it can be exported once to a microSD card, so that it can be loaded into a laptop for the emergency procedure. After the emergency, the key is retired and a new one is generated and published. It is intended to replace the existing RSA emergency key.
 
+## Advantages over a Flipper U2F key
+
+Compared with the stock U2F app on a Flipper Zero:
+
+- **Ed25519 SSH key.** The device holds an OpenSSH Ed25519 key. A U2F credential is ECDSA P-256 under the U2F standard, so the two are not interchangeable for SSH.
+- **Offline emergency use.** Once exported, the key works without the device, so it is usable when the device is lost or unavailable. A U2F key cannot be used this way.
+- **Visible approval.** Each signing request shows the SHA256 of its data on the device before the button press. A U2F touch shows nothing to the operator.
+- **Key stays on the device in normal use.** Signing over USB sends no key material to the host. The host-side shim that makes this usable from `ssh` is deferred (see Scope), so this advantage is not yet available end to end.
+
+These advantages have costs, set out under Known limits. The version 1 key can be read from flash with a debug probe, and the break-glass export copies the key to the card and to the laptop.
+
 ## Scope
 
 This covers the device, its firmware application, how its public key is delivered, and how it signs when it is connected to a laptop. It does not cover the nodes' `authorized_keys` deployment, which is handled separately. The host-side agent shim that connects `ssh` to the device's USB serial interface is deferred. It is not part of the first build.
@@ -60,53 +71,7 @@ The difference matters. In version 1, anyone with the device and a debug probe c
 
 ### Signing protocol
 
-This protocol runs only in USB serial mode (see Signing, item 5). The device signs the bytes it is given. It does not parse SSH messages. Wrapping the signature in the SSH signature format is the host's job, in the agent shim, which is deferred.
-
-#### Framing
-
-All integers are little-endian. Each frame has this layout:
-
-| Offset | Size | Field |
-|---|---|---|
-| 0 | 1 | Magic, `0xA5` |
-| 1 | 1 | Message type |
-| 2 | 2 | Payload length, at most 1100 |
-| 4 | N | Payload |
-| 4+N | 2 | CRC-16/CCITT-FALSE over bytes 0 to 4+N-1 (poly 0x1021, init 0xFFFF, no reflection, no final XOR; check value of "123456789" is 0x29B1) |
-
-The CRC detects transmission errors only. It is not a security control. The host verifies the signature itself.
-
-#### Messages
-
-| Type | Direction | Payload |
-|---|---|---|
-| `0x01` HELLO | host to device | none |
-| `0x81` HELLO_RESPONSE | device to host | protocol version (1 byte, value `1`), Ed25519 public key (32 bytes) |
-| `0x02` SIGN_REQUEST | host to device | request ID (4 bytes), label length (1 byte), label (ASCII, at most 64 bytes), data length (2 bytes), data (at most 1024 bytes) |
-| `0x82` SIGN_RESPONSE | device to host | request ID (4 bytes), status (1 byte), signature (64 bytes, present only when status is `0x00`) |
-
-Status codes: `0x00` APPROVED, `0x01` DENIED on device, `0x02` TIMEOUT, `0x03` BAD_REQUEST, `0x04` BUSY.
-
-If the device cannot parse a frame, it answers with a SIGN_RESPONSE of status BAD_REQUEST and request ID `0`.
-
-#### Device behaviour
-
-1. Check the magic byte, CRC, and length limits. On failure, answer BAD_REQUEST.
-2. Accept one pending request at a time. A second request while one is pending gets BUSY.
-3. Show the label, and the SHA256 of the data as 64 hex characters across two lines. Show "OK approves, Back denies."
-4. Wait up to 30 seconds. OK approves. Back denies, and the response is DENIED. If no button is pressed within 30 seconds, the response is TIMEOUT.
-5. On approval, sign the full data with the Ed25519 key, and send the signature. The data is the signed input, so the hash shown on screen must match the data the host sent.
-6. Clear the data buffer and the key material copied for signing after each request, whatever the outcome.
-7. Each approval covers one request. The device has no "always allow" option and caches no approvals.
-8. If the USB connection drops while a request is pending, abort the request, clear the buffers, and send nothing.
-
-The hash on screen lets the operator compare the request with what the laptop reports. It does not verify the request by itself. Checking the request against the laptop's own view is an operator duty, and the shim should display the same hash to make it possible.
-
-#### Open items for this section
-
-- The 1100-byte payload limit and the 1024-byte data limit are proposals. Confirm them against the USB CDC buffer sizes and the memory left after the Ed25519 library is loaded.
-- The 30-second timeout is a proposal.
-- The Ed25519 library is not chosen. Its memory use and signing time on the WB55 are open, as noted under Open questions.
+The framing, messages, status codes, device behaviour and test vectors for USB signing are in [PROTOCOL.md](PROTOCOL.md). The protocol is versioned separately from this document.
 
 ### Break-glass export
 
@@ -190,7 +155,7 @@ Points to settle before this is planned:
 2. Key generation needs a P-384 scalar from the hardware RNG. The key generation rules (see Key generation) would need a P-384 equivalent.
 3. Signing needs a per-signature nonce. Whether it comes from the hardware RNG or is derived deterministically (RFC 6979) is open, and it matters for signing security. The choice must be made before any implementation.
 4. The public key line would be `ecdsa-sha2-nistp384`, and the break-glass export would use the OpenSSH format for ECDSA keys. The passphrase and encryption rules (see Break-glass export) would apply unchanged.
-5. The signing protocol (see Signing protocol) carries raw signature bytes only. The SSH signature encoding for ECDSA is host-side, in the deferred shim.
+5. The signing protocol (see PROTOCOL.md) carries raw signature bytes only. The SSH signature encoding is host-side, in ssh-break-glass-agent. An ECDSA variant would need an ECDSA encoding added there.
 6. Whether the device's crypto library supports P-384 is open. It is not checked.
 
 ## Layout
@@ -201,9 +166,12 @@ Points to settle before this is planned:
 | `src/` | App: menu and screens, keystore, USB signing worker, HID typing |
 | `lib/bg_core/` | Portable core: framing, OpenSSH key encoding, export, bcrypt_pbkdf |
 | `lib/openssh/`, `lib/ed25519-donna/` | Vendored crypto, with provenance in [lib/README.md](lib/README.md) |
+| `images/` | Status icons from the firmware's U2F app, with provenance in [lib/README.md](lib/README.md) |
 | `tests/host/` | Host unit tests and `run.sh`, which checks output against `ssh-keygen` |
 | `tests/hw/` | Signing probe for hardware, its offline unit tests, and pinned requirements |
 | `tests/ui/` | Host UI harness: runs the app's own screens and USB logic against an SDK model |
+| `tests/vectors/` | Protocol test vectors, checked by the host tests and the probe tests |
+| `PROTOCOL.md` | The signing contract: frames, messages, status codes, device behaviour, versioning |
 | `.github/workflows/ci.yml` | CI: whitespace, host and UI tests (strict and sanitized), probe tests, FAP build, tagged release |
 
 ## Build
@@ -268,7 +236,16 @@ row, `y=63` the hint row), so the layout can be read from the output.
 What the model does not cover, so the device checklist still applies:
 
 - Display layout and text metrics: the harness knows only the text and the row
-  it is drawn at, not glyph widths. Line wraps are at 23 characters, as in the app.
+  it is drawn at, not glyph widths. Text wraps at a space within 23 characters, or
+  mid-word when a word is longer than a line, as in the app. Status icons are
+  recorded by name (`[icon Connected_62x31]`), not drawn, so the icon's position
+  is checked but not its pixels.
+- Notifications: the harness records which sequence the app asks for (vibration,
+  LED, backlight), not what the device emits. The sequences are checked; the
+  buzz and colour are not.
+- Result lines stay on screen for 60 seconds in the harness (`BG_RESULT_LINGER_MS`),
+  so the return to the idle screen after 3 seconds is not exercised by the harness.
+- The dolphin deed is recorded as a no-op.
 - USB mode switching timing, HID key timing, and what a real host accepts.
 - Storage: a host directory stands in for `/int` and `/ext`. The card is a flag.
 - Text input: the minimum length is enforced by the harness (OK does nothing below
@@ -337,6 +314,17 @@ verification point in Verification above.
     signing worker.
 12. **USB restore.** After leaving signing or typing mode, the Flipper must
     return to its previous USB mode.
+13. **Status screens.** Connect the cable and open Sign over USB: the Connect-me
+    icon shows until the laptop opens the serial port, then the Connected icon.
+    Unplug: the Connect-me icon returns. The icons must be legible, and the line
+    under each must sit below the icon, not over it.
+14. **Request feedback.** Send a signing request with the probe. The Flipper must
+    buzz once and blink magenta. Approve: the LED goes green, and the Connected icon
+    shows "Approved." for three seconds, then the waiting screen returns. Deny or
+    timeout: the LED goes red and the Error icon shows for three seconds.
+15. **Type screen.** With no host, Type public key shows the Connect-me icon. Plug
+    the laptop in while the screen is open: it must change to the Connected icon
+    without pressing a button.
 
 ## Decisions made in the build
 

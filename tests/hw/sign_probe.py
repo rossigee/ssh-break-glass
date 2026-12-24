@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Probe the signing protocol (README.md, "Signing protocol") on a Flipper Zero.
+"""Probe the signing protocol (PROTOCOL.md) on a Flipper Zero.
 
 Run on the laptop with the app in Sign over USB mode. This is a test tool. It is
 not the agent shim, which Scope in the README defers.

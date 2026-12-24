@@ -6,6 +6,7 @@
 
 #include <furi.h>
 #include <furi_hal_usb.h>
+#include <gui/icon.h>
 #include <gui/view.h>
 #include <gui/view_dispatcher.h>
 #include <gui/modules/submenu.h>
@@ -30,15 +31,24 @@
 #define BG_PASS_MIN_LEN 20
 #define BG_PASS_MAX BG_EXPORT_MAX_PASS
 
-/* Signing approval window (README.md, Signing protocol, Device behaviour step 4). */
+/* Signing approval window (PROTOCOL.md, Device behaviour step 4). */
 #ifndef BG_APPROVE_TIMEOUT_MS
 #define BG_APPROVE_TIMEOUT_MS 30000
 #endif
 
-/* Custom event posted to the view dispatcher: copy the staged screen into the view. */
-#define BG_UI_SHOW_STAGED 1
+/* How long a signing result (approved, denied, timed out) stays on screen before the idle screen returns. */
+#ifndef BG_RESULT_LINGER_MS
+#define BG_RESULT_LINGER_MS 3000
+#endif
 
-/* Screen content: a title, up to five lines of text, and a hint line. */
+/* Custom events posted to the view dispatcher. */
+#define BG_UI_SHOW_STAGED 1 /* copy the staged screen into the view */
+#define BG_UI_HID_STATE 2 /* the host connected or disconnected while the type screen is open */
+
+/*
+ * Screen content: a title, then either up to five lines of text, or one icon
+ * with one line of text under it (status screens), then a hint line.
+ */
 #define BG_SCREEN_LINES 5
 #define BG_SCREEN_LINE_LEN 24
 
@@ -65,6 +75,8 @@ typedef struct {
     char lines[BG_SCREEN_LINES][BG_SCREEN_LINE_LEN];
     uint8_t count;
     char hint[32];
+    /* Status screens: the icon drawn under the title. NULL for text screens. */
+    const Icon* icon;
 } ScreenText;
 
 typedef struct SignWorker SignWorker;

@@ -180,6 +180,63 @@ static void test_frames(void) {
           "approved response requires a signature");
 }
 
+/* True if the n bytes, in lower-case hex, equal expect. */
+static int vector_matches(const uint8_t* frame, size_t n, const char* expect) {
+    static const char digits[] = "0123456789abcdef";
+    char hex[2 * 512 + 1];
+    size_t i;
+    if(n > 512) return 0;
+    for(i = 0; i < n; i++) {
+        hex[2 * i] = digits[frame[i] >> 4];
+        hex[2 * i + 1] = digits[frame[i] & 0x0F];
+    }
+    hex[2 * n] = '\0';
+    return strcmp(hex, expect) == 0;
+}
+
+/* Frames must match tests/vectors/protocol-v1.json byte for byte. */
+static void test_vectors(void) {
+    uint8_t buf[256];
+    uint8_t hello_resp[33];
+    uint8_t req[14] = {7, 0, 0, 0, 3, 's', 's', 'h', 4, 0, 't', 'e', 's', 't'};
+    uint8_t sig[64];
+    size_t n;
+    size_t i;
+
+    hello_resp[0] = 1;
+    for(i = 0; i < 32; i++) hello_resp[1 + i] = (uint8_t)i;
+    for(i = 0; i < 64; i++) sig[i] = (uint8_t)i;
+
+    n = bg_frame_encode(BG_MSG_HELLO, NULL, 0, buf, sizeof(buf));
+    CHECK(vector_matches(buf, n, "a5010000c3e5"), "vector hello");
+
+    n = bg_frame_encode(BG_MSG_HELLO_RESPONSE, hello_resp, sizeof(hello_resp), buf, sizeof(buf));
+    CHECK(vector_matches(buf, n,
+                         "a581210001000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f21e5"),
+          "vector hello_response");
+
+    n = bg_frame_encode(BG_MSG_SIGN_REQUEST, req, sizeof(req), buf, sizeof(buf));
+    CHECK(vector_matches(buf, n, "a5020e0007000000037373680400746573743825"), "vector sign_request");
+
+    n = bg_sign_response_encode(7, BG_STATUS_APPROVED, sig, buf, sizeof(buf));
+    CHECK(vector_matches(buf, n,
+                         "a58245000700000000000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f4288"),
+          "vector sign_response_approved");
+
+    n = bg_sign_response_encode(7, BG_STATUS_DENIED, NULL, buf, sizeof(buf));
+    CHECK(vector_matches(buf, n, "a58205000700000001850b"), "vector sign_response_denied");
+
+    n = bg_sign_response_encode(0, BG_STATUS_BAD_REQUEST, NULL, buf, sizeof(buf));
+    CHECK(vector_matches(buf, n, "a58205000000000003134c"), "vector sign_response_bad_request");
+
+    /* hello_bad_crc: the HELLO frame with its CRC low byte flipped must be rejected. */
+    {
+        bg_frame_t decoded;
+        const uint8_t bad[] = {0xa5, 0x01, 0x00, 0x00, 0xc2, 0xe5};
+        CHECK(bg_frame_decode(bad, sizeof(bad), &decoded) == -1, "vector hello_bad_crc is rejected");
+    }
+}
+
 static void test_export(const char* outdir, const uint8_t seed[32], const uint8_t pk[32]) {
     char path[512];
     char armored[2048];
@@ -264,6 +321,7 @@ int main(int argc, char** argv) {
     test_public_key(pk);
     test_bcrypt_inputs();
     test_frames();
+    test_vectors();
 
     hex_to_bytes(rfc_seed_hex, seed, 32);
     hex_to_bytes(rfc_pk_hex, pk, 32);
