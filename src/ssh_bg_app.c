@@ -7,8 +7,10 @@
 #include <furi_hal_usb.h>
 #include <furi_hal_usb_hid.h>
 #include <furi_hal_version.h>
+#include <dolphin/dolphin.h>
 #include <gui/gui.h>
 #include <gui/view_dispatcher.h>
+#include <ssh_break_glass_icons.h>
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -129,6 +131,25 @@ static void action_show_key(SshBgApp* app) {
     show_screen(app);
 }
 
+/* The host connection changed while the type screen is open (USB context: only posts an event). */
+static void hid_state_changed(bool connected, void* context) {
+    SshBgApp* app = context;
+    UNUSED(connected);
+    view_dispatcher_send_custom_event(app->views, BG_UI_HID_STATE);
+}
+
+/* The connect screen: a dolphin that shows whether a host is attached, and what to do. */
+static void stage_type_status(SshBgApp* app) {
+    stage_begin(app, ScreenModeTypeKey, "Type public key", "OK types  hold Back exits");
+    if(furi_hal_hid_is_connected()) {
+        app->staging.icon = &I_Connected_62x31;
+        stage_text(app, "Press OK to type.");
+    } else {
+        app->staging.icon = &I_Connect_me_62x31;
+        stage_text(app, "Connect to a computer");
+    }
+}
+
 static void action_type_key(SshBgApp* app) {
     app->saved_usb = furi_hal_usb_get_config();
     if(!furi_hal_usb_set_config(&usb_hid, NULL)) {
@@ -136,10 +157,8 @@ static void action_type_key(SshBgApp* app) {
         return;
     }
     app->hid_active = true;
-    stage_begin(app, ScreenModeTypeKey, "Type public key", "OK types  hold Back exits");
-    stage_text(app, "Connect to the host over USB.");
-    stage_text(app, "Compare the fingerprint:");
-    stage_text(app, app->fingerprint);
+    furi_hal_hid_set_state_callback(hid_state_changed, app);
+    stage_type_status(app);
     show_screen(app);
 }
 
@@ -149,8 +168,10 @@ static void action_sign(SshBgApp* app) {
         show_info(app, "Sign over USB", "Could not start. Check the key and USB.");
         return;
     }
-    stage_begin(app, ScreenModeSignStatus, "Sign over USB", "Hold Back to leave");
-    stage_text(app, "Waiting for host requests.");
+    /* The worker corrects this at once if a host is already connected. */
+    stage_begin(app, ScreenModeSignStatus, "Sign over USB", "");
+    app->staging.icon = &I_Connect_me_62x31;
+    stage_text(app, "Connect to a computer");
     show_screen(app);
 }
 
@@ -320,6 +341,7 @@ static void type_key(SshBgApp* app) {
 
     if(!furi_hal_hid_is_connected()) {
         stage_begin(app, ScreenModeTypeKey, "Type public key", "OK retries  hold Back exits");
+        app->staging.icon = &I_Connect_me_62x31;
         stage_text(app, "Host not connected.");
         show_screen(app);
         return;
@@ -329,15 +351,23 @@ static void type_key(SshBgApp* app) {
         return;
     }
     {
+        /* Typing blocks the GUI thread, so no "typing" screen is shown first. */
         bool ok = hid_type_text(line);
         stage_begin(app, ScreenModeTypeKey, "Type public key", "OK types  hold Back exits");
-        stage_text(app, ok ? "Typed. Compare the fingerprint." : "Typing failed. Try again.");
+        if(ok) {
+            /* Five lines at most (BG_SCREEN_LINES): the prompt wraps to two, the fingerprint to three. */
+            stage_text(app, "Typed. Compare the fingerprint:");
+            stage_text(app, app->fingerprint);
+        } else {
+            stage_text(app, "Typing failed. Try again.");
+        }
         show_screen(app);
     }
 }
 
 static void restore_usb_after_type(SshBgApp* app) {
     if(app->hid_active) {
+        furi_hal_hid_set_state_callback(NULL, NULL);
         furi_hal_hid_kb_release_all();
         furi_hal_usb_set_config(app->saved_usb, NULL);
         app->hid_active = false;
@@ -416,6 +446,14 @@ static bool custom_event_callback(void* context, uint32_t event) {
         }
         return true;
     }
+    if(event == BG_UI_HID_STATE) {
+        /* Refresh only the connect screen. The screen after typing does not depend on the host. */
+        if(app->hid_active && app->staging.icon != NULL && app->staging.mode == ScreenModeTypeKey) {
+            stage_type_status(app);
+            show_screen(app);
+        }
+        return true;
+    }
     return false;
 }
 
@@ -463,6 +501,7 @@ int32_t ssh_bg_app(void* p) {
 
     rebuild_menu(app);
     switch_view(app, BG_VIEW_MENU);
+    dolphin_deed(DolphinDeedPluginStart);
     view_dispatcher_run(app->views);
 
     /* Leaving: end any signing or typing session and restore USB before freeing. */

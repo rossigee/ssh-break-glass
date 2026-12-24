@@ -1,12 +1,14 @@
 """Offline tests for the signing probe's framing and CRC.
 
 These need no device. They check the probe against the frame layout in
-README.md ("Signing protocol") and against the CRC check value used by the C code.
+PROTOCOL.md and against the CRC check value used by the C code.
 
 Run from this directory:  python3 -m unittest -v test_sign_probe
 """
 
+import json
 import os
+import struct
 import sys
 import unittest
 
@@ -89,6 +91,64 @@ class SignatureCheckTest(unittest.TestCase):
         pk.verify(sig, message)
         with self.assertRaises(InvalidSignature):
             pk.verify(sig, message + b"!")
+
+
+VECTORS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "vectors", "protocol-v1.json")
+MAX_PAYLOAD = 1100
+
+
+def load_vectors():
+    with open(VECTORS_PATH, encoding="utf-8") as f:
+        return {v["name"]: v for v in json.load(f)["vectors"]}
+
+
+class ProtocolVectorTest(unittest.TestCase):
+    """The probe must produce exactly the bytes in tests/vectors/protocol-v1.json."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.vectors = load_vectors()
+
+    def test_hello(self):
+        v = self.vectors["hello"]
+        self.assertEqual(probe.frame(v["type"], bytes.fromhex(v["payload"])).hex(), v["frame"])
+
+    def test_hello_response(self):
+        v = self.vectors["hello_response"]
+        self.assertEqual(probe.frame(v["type"], bytes.fromhex(v["payload"])).hex(), v["frame"])
+
+    def test_sign_request(self):
+        v = self.vectors["sign_request"]
+        self.assertEqual(probe.sign_request(7, b"ssh", b"test").hex(), v["frame"])
+        self.assertEqual(probe.frame(v["type"], bytes.fromhex(v["payload"])).hex(), v["frame"])
+
+    def test_sign_response_approved(self):
+        v = self.vectors["sign_response_approved"]
+        payload = bytes.fromhex(v["payload"])
+        self.assertEqual(probe.frame(v["type"], payload).hex(), v["frame"])
+        self.assertEqual(probe.parse_response(payload), (7, 0x00, bytes(range(64))))
+
+    def test_sign_response_denied(self):
+        v = self.vectors["sign_response_denied"]
+        payload = bytes.fromhex(v["payload"])
+        self.assertEqual(probe.frame(v["type"], payload).hex(), v["frame"])
+        self.assertEqual(probe.parse_response(payload), (7, 0x01, None))
+
+    def test_sign_response_bad_request(self):
+        v = self.vectors["sign_response_bad_request"]
+        payload = bytes.fromhex(v["payload"])
+        self.assertEqual(probe.frame(v["type"], payload).hex(), v["frame"])
+        self.assertEqual(probe.parse_response(payload), (0, 0x03, None))
+
+    def test_bad_crc_vector_is_rejected(self):
+        raw = bytes.fromhex(self.vectors["hello_bad_crc"]["frame"])
+        body, crc = raw[:-2], struct.unpack("<H", raw[-2:])[0]
+        self.assertNotEqual(probe.crc16(body), crc)
+        self.assertEqual(probe.frame(1, b"", bad_crc=True), raw)
+
+    def test_oversize_vector_is_rejected(self):
+        length = self.vectors["oversize_payload"]["payload_length"]
+        self.assertGreater(length, MAX_PAYLOAD)
 
 
 if __name__ == "__main__":

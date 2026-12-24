@@ -44,6 +44,14 @@ below each entry. Nothing here is edited except where noted.
 - The algorithm is unchanged. `ssh-keygen` loads the files this code writes, and the host
   test checks that (see `tests/host/run.sh`).
 
+## Status icons (`images/`)
+
+- Upstream: `assets/icons/U2F/` in flipperdevices/flipperzero-firmware, tag `1.5.1`.
+  Files: `Connect_me_62x31.png`, `Connected_62x31.png`, `Auth_62x31.png`, `Error_62x31.png`.
+- Copied unchanged. The firmware does not export its icon bundle to apps, so the app
+  compiles its own copies (`fap_icon_assets` in `application.fam`).
+- Licence: the firmware repository is GPL-3.0, the same licence as this project.
+
 ## Not vendored
 
 - AES-256-CTR is not vendored. On the device it comes from the firmware's mbedtls, linked

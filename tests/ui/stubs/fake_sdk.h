@@ -134,6 +134,9 @@ bool furi_hal_hid_kb_press(uint16_t button);
 bool furi_hal_hid_kb_release(uint16_t button);
 bool furi_hal_hid_kb_release_all(void);
 
+typedef void (*HidStateCallback)(bool state, void* context);
+void furi_hal_hid_set_state_callback(HidStateCallback cb, void* ctx);
+
 /* ---- furi_hal: random, RTC, version ---- */
 
 void furi_hal_random_fill_buf(uint8_t* buf, uint32_t len);
@@ -251,6 +254,28 @@ void canvas_clear(Canvas* canvas);
 void canvas_set_font(Canvas* canvas, Font font);
 void canvas_draw_str(Canvas* canvas, int32_t x, int32_t y, const char* str);
 
+typedef enum {
+    AlignLeft,
+    AlignRight,
+    AlignTop,
+    AlignBottom,
+    AlignCenter,
+} Align;
+
+void canvas_draw_str_aligned(
+    Canvas* canvas,
+    int32_t x,
+    int32_t y,
+    Align horizontal,
+    Align vertical,
+    const char* str);
+
+/* The device's Icon is opaque. The harness keeps its name, so the render can print it. */
+typedef struct Icon {
+    const char* name;
+} Icon;
+void canvas_draw_icon(Canvas* canvas, int32_t x, int32_t y, const Icon* icon);
+
 View* view_alloc(void);
 void view_free(View* view);
 void view_allocate_model(View* view, ViewModelType type, size_t size);
@@ -301,6 +326,33 @@ void text_input_set_result_callback(
     size_t text_buffer_size,
     bool clear_default_text);
 
+/* ---- notification: LED, vibration, backlight ---- */
+
+#define RECORD_NOTIFICATION "notification"
+
+typedef struct NotificationApp NotificationApp;
+typedef struct NotificationSequence {
+    const char* name;
+} NotificationSequence;
+
+void notification_message(NotificationApp* app, const NotificationSequence* sequence);
+
+extern const NotificationSequence sequence_display_backlight_enforce_on;
+extern const NotificationSequence sequence_display_backlight_enforce_auto;
+extern const NotificationSequence sequence_single_vibro;
+extern const NotificationSequence sequence_blink_magenta_10;
+extern const NotificationSequence sequence_set_green_255;
+extern const NotificationSequence sequence_set_red_255;
+extern const NotificationSequence sequence_reset_rgb;
+
+/* ---- dolphin ---- */
+
+typedef enum {
+    DolphinDeedPluginStart = 0,
+} DolphinDeed;
+
+void dolphin_deed(DolphinDeed deed);
+
 /* ---- gui: view dispatcher ---- */
 
 typedef struct ViewDispatcher ViewDispatcher;
@@ -329,5 +381,11 @@ void view_dispatcher_set_navigation_event_callback(
 void view_dispatcher_set_event_callback_context(ViewDispatcher* vd, void* context);
 void view_dispatcher_attach_to_gui(ViewDispatcher* vd, Gui* gui, ViewDispatcherType type);
 void view_dispatcher_run(ViewDispatcher* vd);
+
+/* CLI serial hand-over (firmware CLI owns the port outside a signing session). */
+#define RECORD_CLI_VCP "cli_vcp"
+typedef struct CliVcp CliVcp;
+void cli_vcp_enable(CliVcp* cli_vcp);
+void cli_vcp_disable(CliVcp* cli_vcp);
 
 #endif /* FAKE_SDK_H */

@@ -214,16 +214,29 @@ void furi_check_failed(const char* expr) {
 
 static Gui* g_gui_record = NULL;
 static Storage* g_storage_record = NULL;
+static int g_notes_record = 0;
+static int g_cli_vcp_record = 0;
 
 void* furi_record_open(const char* record) {
     if(strcmp(record, RECORD_GUI) == 0) return &g_gui_record;
     if(strcmp(record, RECORD_STORAGE) == 0) return &g_storage_record;
+    if(strcmp(record, RECORD_NOTIFICATION) == 0) return &g_notes_record;
+    if(strcmp(record, RECORD_CLI_VCP) == 0) return &g_cli_vcp_record;
     h_fatal("unknown record");
     return NULL;
 }
 
 void furi_record_close(const char* record) {
     UNUSED(record);
+}
+
+/* The CLI hand-over has no visible effect in the UI harness. */
+void cli_vcp_enable(CliVcp* cli_vcp) {
+    UNUSED(cli_vcp);
+}
+
+void cli_vcp_disable(CliVcp* cli_vcp) {
+    UNUSED(cli_vcp);
 }
 
 /* ---- furi_hal: USB mode ---- */
@@ -262,8 +275,18 @@ static bool g_host_connected = false;
 static char g_typed[1024];
 static size_t g_typed_len = 0;
 
+static HidStateCallback g_hid_state_cb = NULL;
+static void* g_hid_state_ctx = NULL;
+
+/* Sets the host's HID state, and reports the change as the USB stack does. */
 void h_set_host(bool connected) {
     g_host_connected = connected;
+    if(g_hid_state_cb) g_hid_state_cb(connected, g_hid_state_ctx);
+}
+
+void furi_hal_hid_set_state_callback(HidStateCallback cb, void* ctx) {
+    g_hid_state_cb = cb;
+    g_hid_state_ctx = ctx;
 }
 
 const char* h_typed(void) {
@@ -349,10 +372,20 @@ static void serial_init(void) {
     }
 }
 
+static bool g_serial_connected = false;
+
 void furi_hal_cdc_set_callbacks(uint8_t if_num, CdcCallbacks* cb, void* context) {
     UNUSED(if_num);
     g_cdc_cb = cb;
     g_cdc_ctx = context;
+    /* As the firmware does: a callback set while the host is connected is told so at once. */
+    if(cb && cb->state_callback && g_serial_connected) cb->state_callback(context, CdcStateConnected);
+}
+
+/* Host side: the laptop opens the serial port. Reported to the app as the USB stack does. */
+void h_serial_connect(void) {
+    g_serial_connected = true;
+    if(g_cdc_cb && g_cdc_cb->state_callback) g_cdc_cb->state_callback(g_cdc_ctx, CdcStateConnected);
 }
 
 void furi_hal_cdc_send(uint8_t if_num, uint8_t* buf, uint16_t len) {
@@ -394,6 +427,7 @@ void h_serial_push(const uint8_t* data, size_t len) {
 void h_serial_disconnect(void) {
     pthread_mutex_lock(&g_serial_mu);
     g_rx_len = 0;
+    g_serial_connected = false;
     pthread_mutex_unlock(&g_serial_mu);
     if(g_cdc_cb && g_cdc_cb->state_callback) g_cdc_cb->state_callback(g_cdc_ctx, CdcStateDisconnected);
 }
@@ -623,6 +657,54 @@ int mbedtls_aes_crypt_ctr(mbedtls_aes_context* ctx, size_t length, size_t* nc_of
 }
 
 /* ---- checks ---- */
+
+/* ---- notification and dolphin: a log of what the app asked for, for the checks ---- */
+
+const NotificationSequence sequence_display_backlight_enforce_on = {"backlight_enforce_on"};
+const NotificationSequence sequence_display_backlight_enforce_auto = {"backlight_enforce_auto"};
+const NotificationSequence sequence_single_vibro = {"single_vibro"};
+const NotificationSequence sequence_blink_magenta_10 = {"blink_magenta_10"};
+const NotificationSequence sequence_set_green_255 = {"set_green_255"};
+const NotificationSequence sequence_set_red_255 = {"set_red_255"};
+const NotificationSequence sequence_reset_rgb = {"reset_rgb"};
+
+#define NOTE_LOG_MAX 64
+static pthread_mutex_t g_note_mu = PTHREAD_MUTEX_INITIALIZER;
+static const NotificationSequence* g_note_log[NOTE_LOG_MAX];
+static size_t g_note_n = 0;
+
+/* Called from the worker thread as well as the GUI thread. */
+void notification_message(NotificationApp* app, const NotificationSequence* sequence) {
+    UNUSED(app);
+    pthread_mutex_lock(&g_note_mu);
+    if(g_note_n >= NOTE_LOG_MAX) {
+        pthread_mutex_unlock(&g_note_mu);
+        h_fatal("notification log full");
+    }
+    g_note_log[g_note_n++] = sequence;
+    pthread_mutex_unlock(&g_note_mu);
+}
+
+void h_notes_clear(void) {
+    pthread_mutex_lock(&g_note_mu);
+    g_note_n = 0;
+    pthread_mutex_unlock(&g_note_mu);
+}
+
+bool h_notes_has(const NotificationSequence* sequence) {
+    size_t i;
+    bool found = false;
+    pthread_mutex_lock(&g_note_mu);
+    for(i = 0; i < g_note_n; i++) {
+        if(g_note_log[i] == sequence) found = true;
+    }
+    pthread_mutex_unlock(&g_note_mu);
+    return found;
+}
+
+void dolphin_deed(DolphinDeed deed) {
+    UNUSED(deed);
+}
 
 void h_check(bool ok, const char* what) {
     if(ok) {
